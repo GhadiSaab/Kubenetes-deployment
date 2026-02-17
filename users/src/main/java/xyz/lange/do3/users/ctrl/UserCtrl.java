@@ -6,16 +6,12 @@ import jakarta.inject.Inject;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
-import lombok.SneakyThrows;
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient;
-import xyz.lange.do3.cms.repo.CmsRepo;
-import xyz.lange.do3.core.model.CmsPage;
 import xyz.lange.do3.core.model.OpenId;
 import xyz.lange.do3.core.model.User;
 import xyz.lange.do3.users.repo.UserRepo;
 
 import java.util.List;
-import java.util.Map;
 
 @Path("/")
 @RegisterRestClient

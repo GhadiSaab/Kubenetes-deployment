@@ -3,20 +3,17 @@ package xyz.lange.do3.cms.repo;
 import io.quarkus.logging.Log;
 import io.quarkus.mongodb.panache.PanacheMongoRepository;
 import jakarta.enterprise.context.ApplicationScoped;
-import jakarta.ws.rs.core.Response;
 import org.apache.commons.io.FileUtils;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 import xyz.lange.do3.cms.model.CmsPageMongo;
 import xyz.lange.do3.core.model.CmsPage;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-
-import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 @ApplicationScoped
 public class CmsRepo implements PanacheMongoRepository<CmsPageMongo> {
