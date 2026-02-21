@@ -1,0 +1,54 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: db-postgresql
+  namespace: staging
+  labels:
+    app: db-postgresql
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: db-postgresql
+  template:
+    metadata:
+      labels:
+        app: db-postgresql
+    spec:
+      containers:
+        - name: postgresql
+          image: postgres:16
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              value: "postgres"
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: users-secrets
+                  key: PS_BDD_PASS
+            - name: POSTGRES_DB
+              value: "postgres"
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "200m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: db-postgresql
+  namespace: staging
+  labels:
+    app: db-postgresql
+spec:
+  selector:
+    app: db-postgresql
+  ports:
+    - port: 5432
+      targetPort: 5432
+      protocol: TCP

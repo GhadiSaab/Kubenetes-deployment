@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cms-config
+  namespace: dev
+data:
+  MONGO_CONNECTION: "mongodb://defaultuser:password@10.43.83.12/base?authSource=admin"
+  MONGO_DB: "base"

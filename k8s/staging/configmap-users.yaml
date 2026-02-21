@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: users-config
+  namespace: staging
+data:
+  PS_BDD_USER: "postgres"
+  PS_BDD_SERVER: "db-postgresql.staging.svc.cluster.local"
+  PS_BDD_PORT: "5432"
+  PS_BDD_DB: "postgres"

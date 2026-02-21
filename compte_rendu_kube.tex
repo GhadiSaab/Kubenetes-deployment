@@ -1,0 +1,326 @@
+\documentclass[12pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{geometry}
+\usepackage{titlesec}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\usepackage{fancyhdr}
+\usepackage{graphicx}
+\usepackage{mdframed}
+\usepackage{listings}
+\usepackage{float}
+\usepackage[export]{adjustbox}
+
+\geometry{margin=2.5cm}
+
+\definecolor{primary}{RGB}{30, 90, 160}
+\definecolor{lightgray}{RGB}{245, 245, 245}
+\definecolor{darkgray}{RGB}{80, 80, 80}
+\definecolor{codegreen}{RGB}{0, 120, 60}
+\definecolor{alertred}{RGB}{180, 30, 30}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=primary,
+    urlcolor=primary
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\rhead{\textcolor{darkgray}{\small TP Kubernetes | Polytech Montpellier}}
+\lhead{\textcolor{darkgray}{\small Ghadi Saab}}
+\rfoot{\textcolor{darkgray}{\small Page \thepage}}
+
+\titleformat{\section}{\large\bfseries\color{primary}}{}{0em}{}[\titlerule]
+\titleformat{\subsection}{\normalsize\bfseries\color{darkgray}}{}{0em}{}
+
+\lstset{
+    backgroundcolor=\color{lightgray},
+    basicstyle=\ttfamily\small,
+    frame=single,
+    rulecolor=\color{primary},
+    breaklines=true,
+    keywordstyle=\color{primary}\bfseries,
+    commentstyle=\color{codegreen},
+}
+
+\begin{document}
+
+% ─── PAGE DE GARDE ───────────────────────────────────────────────────────────
+\begin{titlepage}
+    \centering
+    \vspace*{2cm}
+    {\Huge\bfseries\color{primary} TP Kubernetes\par}
+    \vspace{0.5cm}
+    {\large\color{darkgray} Cluster, Environnements, Ingress, Autoscaling \& Monitoring\par}
+    \vspace{2cm}
+    {\large Ghadi Saab\par}
+    \vspace{0.3cm}
+    {\normalsize Polytech Montpellier, Année 2024/2025\par}
+    \vspace{0.3cm}
+    {\normalsize DevOps Engineering\par}
+    \vfill
+    {\small\color{darkgray} Dépôt Git : \url{https://gitlab.com/blange/do3} (fork)\par}
+    \vspace{1cm}
+\end{titlepage}
+
+% ─── SOMMAIRE ────────────────────────────────────────────────────────────────
+\tableofcontents
+\newpage
+
+% ─── 1. CE QUI A BIEN FONCTIONNÉ ─────────────────────────────────────────────
+\section{Ce qui a bien fonctionné}
+
+\subsection{Mise en place du cluster k3s}
+
+Le setup du cluster s'est déroulé sans accroc. L'installation de k3s (version \texttt{v1.34.3+k3s1}) sur la machine hôte Ubuntu 24.04.4 LTS est rapide et autonome : k3s embarque directement Traefik comme Ingress Controller et \texttt{containerd} comme runtime, sans configuration additionnelle. Le nœud unique (\texttt{ghadi}, \texttt{192.168.1.139}) a pris le rôle \texttt{control-plane} et est passé en état \texttt{Ready} immédiatement.
+
+\begin{lstlisting}[language=bash]
+kubectl get nodes
+# NAME    STATUS   ROLES           AGE   VERSION
+# ghadi   Ready    control-plane   40d   v1.34.3+k3s1
+\end{lstlisting}
+
+\subsection{Création des namespaces et déploiement}
+
+Quatre namespaces ont été créés : \texttt{dev}, \texttt{staging}, \texttt{prod} et \texttt{monitoring}. Chacun est isolé sur la même infrastructure et dispose de ses propres manifests YAML. Les six services de l'application (\texttt{front}, \texttt{gateway}, \texttt{cms}, \texttt{users}, \texttt{mongodb}, \texttt{postgresql}) sont déployés indépendamment dans chaque namespace applicatif avec leurs propres ConfigMaps, Secrets et configurations de ressources.
+
+\subsection{ConfigMaps et Secrets}
+
+La séparation entre ConfigMap et Secret a été claire à appliquer. Les \textbf{ConfigMaps} contiennent les variables d'environnement non sensibles : URLs de services, noms de bases de données, paramètres de connexion propres à chaque environnement (\texttt{configmap-cms}, \texttt{configmap-gateway}, \texttt{configmap-users}). Les \textbf{Secrets} centralisent les données sensibles : mot de passe administrateur et credentials de base de données PostgreSQL (\texttt{users-secrets}). Cette séparation est à la fois une bonne pratique et une exigence explicite du TP.
+
+\subsection{Ingress avec Traefik}
+
+k3s embarque nativement Traefik comme Ingress Controller. La configuration des règles Ingress a permis d'exposer les trois environnements applicatifs et la stack de monitoring sur des hostnames distincts, tous résolus vers l'IP du nœud (\texttt{192.168.1.139}) via \texttt{/etc/hosts} :
+
+\begin{itemize}[leftmargin=1.5em]
+    \item \texttt{dev.app.local} $\rightarrow$ namespace \texttt{dev}
+    \item \texttt{staging.app.local} $\rightarrow$ namespace \texttt{staging}
+    \item \texttt{prod.app.local} $\rightarrow$ namespace \texttt{prod}
+    \item \texttt{grafana.monitoring.local} / \texttt{prometheus.monitoring.local} $\rightarrow$ namespace \texttt{monitoring}
+\end{itemize}
+
+Chaque Ingress route le chemin \texttt{/api} vers le service \texttt{gateway} et \texttt{/} vers le service \texttt{front}.
+
+\subsection{ResourceQuota et LimitRange}
+
+Un \texttt{ResourceQuota} et un \texttt{LimitRange} ont été définis sur le namespace \texttt{prod} pour encadrer la consommation globale du cluster (12 CPU / 12Gi mémoire au total) et imposer des valeurs par défaut aux containers ne spécifiant pas leurs propres limites (250m CPU / 512Mi mémoire en request, 1000m CPU / 1Gi en limit).
+
+\subsection{Autoscaling horizontal (HPA)}
+
+Un \texttt{HorizontalPodAutoscaler} (API \texttt{autoscaling/v2}) a été configuré pour les quatre services applicatifs du namespace \texttt{prod} : \texttt{front}, \texttt{gateway}, \texttt{cms} et \texttt{users}. Chaque HPA maintient un minimum de 2 réplicas et peut monter jusqu'à 5, piloté par deux métriques simultanées : utilisation CPU à 70\% et mémoire à 80\%. Les bases de données (\texttt{mongodb}, \texttt{postgresql}) ont été volontairement exclues car elles sont des services stateful.
+
+\begin{lstlisting}[language=bash]
+kubectl get hpa -n prod
+# NAME          REFERENCE      TARGETS                        MIN  MAX  REPLICAS
+# cms-hpa       Deployment/cms cpu: 1%/70%, memory: 28%/80%  2    5    2
+# front-hpa     Deployment/front cpu: 0%/70%, memory: 18%/80% 2   5    2
+# gateway-hpa   Deployment/gateway cpu: 0%/70%, memory: 22%/80% 2  5   2
+# users-hpa     Deployment/users cpu: 1%/70%, memory: 36%/80%  2  5    2
+\end{lstlisting}
+
+\subsection{Monitoring}
+
+La stack de monitoring a été déployée dans le namespace dédié \texttt{monitoring} via des manifests YAML écrits à la main (sans Helm). Elle est composée de :
+
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{Prometheus} : collecte des métriques cluster via cAdvisor (métriques containers par nœud), kube-state-metrics (état des objets Kubernetes) et les sondes de readiness/liveness. Un \texttt{ServiceAccount} avec \texttt{ClusterRole} permet à Prometheus d'interroger l'API Kubernetes.
+    \item \textbf{kube-state-metrics} : export des métriques d'état des Deployments, Pods, ReplicaSets, etc.
+    \item \textbf{Grafana} : visualisation des métriques avec dashboards CPU/mémoire par pod et état des sondes.
+\end{itemize}
+
+% ─── 2. CHOIX TECHNIQUES ─────────────────────────────────────────────────────
+\section{Choix techniques et justifications}
+
+\subsection{k3s plutôt que kubeadm ou minikube}
+
+k3s a été choisi pour sa légèreté et sa rapidité de mise en place sur une machine physique unique. Contrairement à kubeadm qui nécessite une configuration manuelle de chaque composant (etcd, kube-apiserver, kube-scheduler...) ou à minikube qui est prévu pour des environnements de développement locaux uniquement, k3s est une distribution Kubernetes certifiée CNCF livrant un cluster fonctionnel en un seul binaire. Il embarque nativement Traefik, containerd et un etcd allégé, ce qui convient parfaitement à un environnement mono-nœud pédagogique.
+
+\subsection{Traefik comme Ingress Controller}
+
+Traefik est le contrôleur Ingress intégré par défaut dans k3s. Le choisir évite d'installer et de configurer manuellement une autre solution (comme ingress-nginx). Il supporte nativement la notion d'\texttt{ingressClassName}, ce qui permet de déclarer explicitement quel contrôleur doit gérer chaque ressource Ingress, une bonne pratique quand plusieurs contrôleurs coexistent. Dans ce projet, tous les Ingress utilisent \texttt{ingressClassName: traefik}.
+
+\subsection{Quatre namespaces distincts}
+
+Le choix de quatre namespaces (\texttt{dev}, \texttt{staging}, \texttt{prod}, \texttt{monitoring}) répond à deux principes :
+
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{Isolation des environnements applicatifs} : les trois namespaces dev / staging / prod permettent de déployer des versions distinctes des services avec des configurations différentes (URLs, credentials, quotas) sans risque d'interférence. Un bug introduit en dev ne peut pas impacter prod.
+    \item \textbf{Séparation du monitoring} : le namespace \texttt{monitoring} est transverse à tous les environnements. Prometheus a besoin d'un accès \texttt{ClusterRole} pour scraper les métriques de l'ensemble du cluster ; l'isoler dans son propre namespace clarifie ses permissions et évite de le mélanger avec les services applicatifs.
+\end{itemize}
+
+\subsection{API autoscaling/v2 pour le HPA}
+
+La version \texttt{autoscaling/v2} de l'API HPA a été choisie à la place de \texttt{v1} car elle permet de définir \textbf{plusieurs métriques simultanément}. Avec \texttt{v1}, seul le CPU peut piloter le scaling. Avec \texttt{v2}, on surveille à la fois le CPU (seuil à 70\%) et la mémoire (seuil à 80\%) : le HPA déclenche le scale-up dès que l'une des deux métriques dépasse son seuil, ce qui est bien plus représentatif de la charge réelle pour des applications JVM (gateway, cms, users) dont la consommation mémoire est importante et peu liée au CPU.
+
+\subsection{Exclusion des bases de données du HPA}
+
+\texttt{mongodb} et \texttt{postgresql} ont volontairement été exclus de l'autoscaling. Les bases de données sont des services \textbf{stateful} : chaque pod possède son propre état local (données sur disque). Ajouter des réplicas horizontalement sans mécanisme de réplication des données (sharding, réplication primaire/secondaire) créerait des instances incohérentes entre elles. L'autoscaling horizontal est réservé aux services \textbf{stateless} (front, gateway, cms, users) qui peuvent traiter n'importe quelle requête indépendamment des autres instances.
+
+\subsection{Monitoring par manifests YAML plutôt que Helm}
+
+La stack Prometheus + Grafana + kube-state-metrics a été déployée via des manifests YAML écrits manuellement, sans recourir à un Helm Chart (comme \texttt{kube-prometheus-stack}). Ce choix est pédagogique : écrire les manifests à la main oblige à comprendre chaque composant déployé : le \texttt{ServiceAccount}, le \texttt{ClusterRole}, la \texttt{ConfigMap} contenant \texttt{prometheus.yml}, les \texttt{scrape\_configs} pour cAdvisor et kube-state-metrics. Un Helm Chart aurait tout abstrait et déployé des dizaines de ressources sans que l'on comprenne leur rôle.
+
+Par ailleurs, l'assistance d'un outil d'IA (Claude Code) a rendu la rédaction de ces manifests YAML plus accessible et plus rapide qu'un recours à Helm. Là où Helm impose d'apprendre une syntaxe de templating spécifique (\texttt{values.yaml}, fonctions \texttt{tpl}, dépendances entre charts), l'IA permet de générer, expliquer et corriger des manifests YAML directement en langage naturel, en gardant le contrôle total sur ce qui est déployé. Cela rend l'approche "YAML à la main" non seulement plus pédagogique, mais aussi plus pratique et moins coûteuse en temps d'apprentissage que Helm.
+
+\subsection{2 réplicas minimum en production}
+
+Tous les services applicatifs en production sont configurés avec \texttt{replicas: 2} comme minimum (y compris dans la configuration HPA). Ce choix garantit qu'aucune mise à jour (\texttt{RollingUpdate}) ne provoque de temps d'arrêt complet : pendant le déploiement d'une nouvelle version, l'ancien pod reste actif jusqu'à ce que le nouveau soit \texttt{Ready}. Un seul réplica rendrait le service indisponible le temps du remplacement.
+
+\subsection{ResourceQuota et LimitRange en production uniquement}
+
+Les quotas de ressources (\texttt{ResourceQuota}) et les limites par défaut (\texttt{LimitRange}) ont été appliqués uniquement au namespace \texttt{prod}. En dev et staging, les équipes ont besoin de flexibilité pour expérimenter sans être bloquées par des quotas stricts. En production, encadrer la consommation est indispensable pour éviter qu'un seul service monopolise toutes les ressources du nœud au détriment des autres, et pour garantir que le scheduler Kubernetes peut toujours placer les pods correctement.
+
+% ─── 3. DIFFICULTÉS RENCONTRÉES ──────────────────────────────────────────────
+\section{Difficultés rencontrées}
+
+\subsection{Résolution DNS intra-cluster}
+
+Le premier problème majeur a été un \textbf{échec de résolution DNS} entre services. Lors de la configuration de l'application \texttt{user}, celle-ci devait se connecter à PostgreSQL via son nom de service Kubernetes. La résolution échouait silencieusement, rendant l'application incapable d'atteindre la base de données.
+
+\textbf{Contournement temporaire :} remplacement du nom de service par l'adresse IP directe du pod PostgreSQL dans le manifest. Solution fonctionnelle mais non reproductible et non portable (l'IP change à chaque redémarrage du pod).
+
+\textbf{Résolution :} un redémarrage du service k3s via \texttt{systemctl restart k3s} a restauré le bon fonctionnement du DNS interne (\texttt{CoreDNS}). Le nom de service a pu être réutilisé normalement ensuite.
+
+\begin{mdframed}[backgroundcolor=lightgray, linecolor=primary]
+\textbf{Cause probable :} CoreDNS n'était pas correctement initialisé après le démarrage du cluster, un comportement connu sur k3s lors du premier boot ou après une mise en veille de la machine hôte.
+\end{mdframed}
+
+\subsection{Configuration de l'Ingress}
+
+L'Ingress Controller était une première pour moi. La difficulté principale était de faire passer le trafic depuis l'extérieur du cluster jusqu'aux services internes avec des URLs distinctes (\texttt{dev.app.local}, \texttt{staging.app.local}, \texttt{prod.app.local}).
+
+Après plusieurs tentatives infructueuses sur la configuration des règles Ingress et la résolution locale des noms de domaine via \texttt{/etc/hosts}, la solution retenue a été le \textbf{port forwarding Kubernetes} :
+
+\begin{lstlisting}[language=bash]
+kubectl port-forward -n ingress-nginx svc/ingress-nginx-controller 8080:80
+\end{lstlisting}
+
+Cela a permis d'exposer les services et de valider l'accès aux trois environnements depuis le navigateur.
+
+Après quelques recherches supplémentaires, il s'avère que k3s intègre nativement un composant appelé \textbf{ServiceLB} (anciennement Klipper) qui prend en charge les services de type \texttt{LoadBalancer} sans infrastructure cloud. Traefik est automatiquement exposé comme un \texttt{LoadBalancer} avec l'IP du nœud (\texttt{192.168.1.139}) comme adresse externe. Il suffit alors d'ajouter les noms de domaine dans \texttt{/etc/hosts} pointant vers cette IP pour que les services soient accessibles directement sur le port 80, sans aucune commande active à maintenir. Cette approche est bien plus pratique et pérenne que le port forwarding, qui nécessite un terminal dédié et s'interrompt dès que la session est fermée.
+
+% ─── 3. RECOMMANDATIONS POUR UNE MISE EN PRODUCTION RÉELLE ───────────────────
+\section{Recommandations pour une mise en production réelle}
+
+\subsection{Gestion des secrets}
+
+Actuellement, les Secrets Kubernetes sont encodés en base64 dans les manifests YAML et commités dans le dépôt Git, ce qui les expose en clair à quiconque a accès au repo. En production, deux approches :
+
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{Vault (HashiCorp)} : gestionnaire de secrets dédié, avec rotation automatique, audit trail et injection dynamique dans les pods via le Vault Agent Injector.
+    \item \textbf{Sealed Secrets (Bitnami)} : les secrets sont chiffrés côté client et seul le contrôleur dans le cluster peut les déchiffrer. Ils peuvent alors être commités en sécurité dans Git.
+\end{itemize}
+
+\subsection{Network Policies}
+
+Actuellement, tous les pods peuvent communiquer librement entre eux, quel que soit le namespace. En production, cela représente un risque sérieux : si un pod est compromis (injection, RCE), l'attaquant peut latéralement atteindre n'importe quel autre service du cluster : la base de données, le monitoring, d'autres namespaces.
+
+Les \texttt{NetworkPolicy} Kubernetes permettent de restreindre les flux réseau au strict nécessaire : par exemple, autoriser uniquement le service \texttt{gateway} à joindre les services backend, et bloquer tout le reste par défaut.
+
+\subsection{Autoscaling piloté par métriques réelles}
+
+Le \texttt{HorizontalPodAutoscaler} déployé en production utilise des seuils statiques (70\% CPU, 80\% mémoire). En production réelle, l'autoscaling doit être piloté par des métriques applicatives réelles : latence des requêtes, nombre de connexions actives, profondeur de file d'attente. Cela nécessite d'exposer des métriques custom à Prometheus et de les injecter dans le HPA via le \textbf{Custom Metrics API}.
+
+\subsection{Stratégie de backup des volumes persistants}
+
+Aucune stratégie de backup n'est en place pour les PersistentVolumes (PV). En cas de perte du nœud hébergeant un PV (crash disque, erreur humaine), les données sont irrémédiablement perdues. En production, il faudrait :
+
+\begin{itemize}[leftmargin=1.5em]
+    \item Utiliser un \textbf{StorageClass} avec réplication (Longhorn, Rook/Ceph, ou un CSI cloud).
+    \item Mettre en place des snapshots automatiques des volumes via \textbf{VolumeSnapshot} Kubernetes.
+    \item Définir une politique de rétention et tester régulièrement la restauration.
+\end{itemize}
+
+\subsection{Ingress en production}
+
+Le ServiceLB de k3s utilisé dans ce TP fonctionne sur un seul nœud et n'est pas redondant. En production réelle, il faudrait :
+\begin{itemize}[leftmargin=1.5em]
+    \item Un \textbf{LoadBalancer} hautement disponible (MetalLB en bare metal avec plusieurs nœuds, ou load balancer cloud managé).
+    \item Un vrai DNS public pointant vers l'IP externe de l'Ingress Controller.
+    \item Des certificats TLS via \textbf{cert-manager} avec Let's Encrypt pour chiffrer les échanges.
+\end{itemize}
+
+\subsection{Cluster multi-nœuds}
+
+Le cluster utilisé pour ce TP est composé d'un seul nœud jouant à la fois le rôle de control-plane et de worker. En production, cela représente un point de défaillance unique : si la machine tombe, toute l'infrastructure est perdue. Il faudrait au minimum :
+
+\begin{itemize}[leftmargin=1.5em]
+    \item Un control-plane en haute disponibilité (3 nœuds masters minimum avec \texttt{etcd} distribué).
+    \item Plusieurs nœuds worker pour distribuer les charges et permettre les maintenances sans interruption de service.
+    \item Des \texttt{PodDisruptionBudget} pour garantir la disponibilité lors des drains de nœuds.
+\end{itemize}
+
+% ─── CAPTURES D'ÉCRAN ─────────────────────────────────────────────────────────
+\section{Captures d'écran}
+
+\subsection{État du nœud du cluster}
+\texttt{kubectl get nodes -o wide}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth, max height=0.85\textheight, keepaspectratio]{screenshots/1.png}
+\end{figure}
+
+\vspace{1em}
+
+\subsection{Pods dans les namespaces applicatifs}
+\texttt{kubectl get pods -A}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth, max height=0.85\textheight, keepaspectratio]{screenshots/2.png}
+\end{figure}
+
+\vspace{1em}
+
+\subsection{Ingress configurés}
+\texttt{kubectl get ingress -A}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth, max height=0.85\textheight, keepaspectratio]{screenshots/3.png}
+\end{figure}
+
+\vspace{1em}
+
+\subsection{HPA en production}
+\texttt{kubectl get hpa -n prod}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth, max height=0.85\textheight, keepaspectratio]{screenshots/4.png}
+\end{figure}
+
+\vspace{1em}
+
+\subsection{Accès à l'application}
+URL : \texttt{dev.app.local} (les environnements staging et prod exposent la même interface)
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth, max height=0.85\textheight, keepaspectratio]{screenshots/5.png}
+\end{figure}
+
+\vspace{1em}
+
+\subsection{Dashboard Grafana}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth, max height=0.85\textheight, keepaspectratio]{screenshots/grafana.png}
+\end{figure}
+
+\vspace{1em}
+
+\subsection{Prometheus : Targets et métriques}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth, max height=0.85\textheight, keepaspectratio]{screenshots/prometheus.png}
+\end{figure}
+
+\end{document}

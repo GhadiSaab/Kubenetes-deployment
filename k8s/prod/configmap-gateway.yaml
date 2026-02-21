@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gateway-config
+  namespace: prod
+data:
+  USERS_SVC: "http://users.prod.svc.cluster.local/"
+  CMS_SVC: "http://cms.prod.svc.cluster.local/"

@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cms-config
+  namespace: staging
+data:
+  MONGO_CONNECTION: "mongodb://defaultuser:password@mongodb.staging.svc.cluster.local/base?authSource=admin"
+  MONGO_DB: "base"

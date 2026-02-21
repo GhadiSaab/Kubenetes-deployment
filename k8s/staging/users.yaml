@@ -1,0 +1,70 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: users
+  namespace: staging
+  labels:
+    app: users
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: users
+  template:
+    metadata:
+      labels:
+        app: users
+    spec:
+      containers:
+        - name: users
+          image: registry.gitlab.com/blange/do3/users:unspecified
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: users-config
+          env:
+            - name: ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: users-secrets
+                  key: ADMIN_PASSWORD
+            - name: PS_BDD_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: users-secrets
+                  key: PS_BDD_PASS
+          livenessProbe:
+            httpGet:
+              path: /q/health/live
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /q/health/ready
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "200m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: users
+  namespace: staging
+  labels:
+    app: users
+spec:
+  selector:
+    app: users
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP

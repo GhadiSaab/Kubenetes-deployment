@@ -1,0 +1,44 @@
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: cms-pv-dev
+  labels:
+    env: dev
+spec:
+  storageClassName: ""
+  capacity:
+    storage: 1Gi
+  accessModes:
+    - ReadWriteOnce
+  hostPath:
+    path: /data/cms-dev
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: cms-pv-staging
+  labels:
+    env: staging
+spec:
+  storageClassName: ""
+  capacity:
+    storage: 1Gi
+  accessModes:
+    - ReadWriteOnce
+  hostPath:
+    path: /data/cms-staging
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: cms-pv-prod
+  labels:
+    env: prod
+spec:
+  storageClassName: ""
+  capacity:
+    storage: 1Gi
+  accessModes:
+    - ReadWriteOnce
+  hostPath:
+    path: /data/cms-prod

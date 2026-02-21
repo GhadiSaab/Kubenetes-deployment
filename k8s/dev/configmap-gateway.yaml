@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gateway-config
+  namespace: dev
+data:
+  USERS_SVC: "http://10.43.36.73/"
+  CMS_SVC: "http://10.43.171.24/"

@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gateway-config
+  namespace: staging
+data:
+  USERS_SVC: "http://users.staging.svc.cluster.local/"
+  CMS_SVC: "http://cms.staging.svc.cluster.local/"

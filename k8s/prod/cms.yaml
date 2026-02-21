@@ -1,0 +1,69 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cms
+  namespace: prod
+  labels:
+    app: cms
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: cms
+  template:
+    metadata:
+      labels:
+        app: cms
+    spec:
+      containers:
+        - name: cms
+          image: registry.gitlab.com/blange/do3/cms:unspecified
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: cms-config
+          env:
+            - name: FILE_TEST_PATH
+              value: "/data/file-test/toto.txt"
+          livenessProbe:
+            httpGet:
+              path: /q/health/live
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /q/health/ready
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          volumeMounts:
+            - name: cms-storage
+              mountPath: /data/file-test
+          resources:
+            requests:
+              memory: "512Mi"
+              cpu: "250m"
+            limits:
+              memory: "1Gi"
+              cpu: "1000m"
+      volumes:
+        - name: cms-storage
+          persistentVolumeClaim:
+            claimName: cms-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cms
+  namespace: prod
+  labels:
+    app: cms
+spec:
+  selector:
+    app: cms
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
